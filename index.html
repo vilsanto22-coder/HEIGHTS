@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Κύθηρα — Υψόμετρα & Διαφορά από 1034 ft — Εκτυπώσιμο A3 (Ταξινόμηση: Απόσταση)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    :root{
+      --panel-bg:#ffffff;
+      --text:#111;
+      --brand:#0b2239;
+    }
+    html, body { height: 100vh; width: 100vw; margin:0; padding:0; background:#000; }
+    body { display:flex; gap:0; }
+    /* 80% Map - 20% Legend */
+    #map { flex: 0 0 80%; height: 100vh; }
+    #legend {
+      flex: 0 0 20%;
+      height: 100vh;
+      background:#222;
+      color:#eee;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      overflow: auto;
+      display:flex; flex-direction:column;
+    }
+    #legend header {
+      padding: 10px 12px;
+      background:#0b2239;
+      color:#fff;
+      border-bottom:1px solid rgba(255,255,255,.18);
+    }
+    #legend header h1 {
+      font-size: 16px; margin:0 0 6px 0; line-height:1.2;
+    }
+    #legend .meta {
+      font-size: 12px; opacity: .9;
+    }
+    #legend .bucket { padding: 10px 12px 6px; border-bottom:1px solid rgba(255,255,255,.08); }
+    #legend h3 { margin: 0 0 6px 0; font-size: 13px; color:#ffcc00; }
+    .scale {
+      font-size:12px; line-height:1.3;
+    }
+    .scale .row { display:flex; align-items:center; gap:6px; margin:2px 0; }
+    .swatch { width:16px; height:10px; border-radius:2px; display:inline-block; }
+    .list { padding: 8px 12px 16px; font-size: 12px; line-height: 1.35; }
+    .item { margin-bottom:6px; }
+    .idx {
+      display:inline-flex; align-items:center; justify-content:center;
+      min-width:18px; height:18px; border-radius:3px; font-weight:700; font-size:12px;
+      background:#111; color:#fff; border:1px solid rgba(255,255,255,.35); margin-right:6px;
+    }
+    .labelStyle {
+      background: rgba(255,255,255,0.65);
+      border-radius: 3px;
+      padding: 1px 3px;
+      border: 1px solid black;
+      color: black;
+      font-weight: bold;
+      font-size: 13px;
+      text-shadow: 1px 1px 2px white;
+    }
+    .center-pin{width:26px;height:26px;border-radius:50%;background:#fff;border:3px solid #ff2a70;box-shadow:0 0 0 6px rgba(255,42,112,.2);display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1;font-size:14px;color:#ff2a70}
+    .diff-label{background:#ffffff;border:1px solid #333;color:#111;font-weight:700;border-radius:6px;padding:1px 4px}
+
+    /* Print styles */
+    @page {
+      size: A3 landscape;
+      margin: 10mm;
+    }
+    @media print {
+      html, body { height: auto; width: auto; }
+      body { display:flex; }
+      #map { height: 180mm; } /* give map a concrete height for print engines */
+      #legend { height: auto; }
+      .leaflet-control-container { display:none !important; } /* hide built-in controls when printing */
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <aside id="legend">
+    <header>
+      <h1>Κύθηρα — Υψόμετρα & διαφορά από <span style="background:#fffa; color:#111; padding:1px 6px; border-radius:999px; font-weight:800;">1034 ft</span></h1>
+      <div class="meta">Δεξιά: Υπόμνημα (κορυφές, υψόμετρο, διαφορά, απόσταση) — <b>Ταξινόμηση: Απόσταση (από κοντά προς μακριά)</b></div>
+    </header>
+
+    <div class="bucket">
+      <h3>Κλίμακα διαφοράς (ft)</h3>
+      <div class="scale">
+        <div class="row"><span class="swatch" style="background:#d73027"></span> ≥ 600</div>
+        <div class="row"><span class="swatch" style="background:#fc8d59"></span> 500–599</div>
+        <div class="row"><span class="swatch" style="background:#fee08b"></span> 400–499</div>
+        <div class="row"><span class="swatch" style="background:#d9ef8b"></span> 200–399</div>
+        <div class="row"><span class="swatch" style="background:#91cf60"></span> 100–199</div>
+      </div>
+    </div>
+
+    <div class="bucket">
+      <h3>Φίλτρα εμφάνισης</h3>
+      <div class="scale">
+        <label><input type="checkbox" id="showLinks" checked> Γραμμές & απόσταση (km)</label><br>
+        <label><input type="checkbox" id="showDiff" checked> Ετικέτα διαφοράς πάνω στους δείκτες</label>
+        <div style="margin-top:6px;">
+          Κατώφλι διαφοράς:
+          <select id="threshold">
+            <option value="0">≥ 0 ft</option>
+            <option value="100" selected>≥ 100 ft</option>
+            <option value="200">≥ 200 ft</option>
+            <option value="400">≥ 400 ft</option>
+            <option value="500">≥ 500 ft</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="bucket">
+      <h3>Υπόμνημα σημείων</h3>
+      <div id="legendList" class="list" aria-live="polite"></div>
+    </div>
+
+    <div class="bucket" style="font-size:11px; color:#bbb;">
+      <div>Βάση χάρτη: Esri World Imagery. Αποστάσεις: γεωδαιτικές (haversine). Μονάδες: ft / m, km.</div>
+    </div>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    const CENTER_FT = 1034;
+    const M_TO_FT = 3.28084;
+    const CENTER = { name: 'ΜΣ ΚΥΘΗΡΩΝ', lat: 36.275556, lon: 23.015000, elev_ft: 1034 };
+
+    // Δεδομένα
+    const DATA = [
+      { name:"Μερμηγκάρης",      lat:36.2275,        lon:22.940556, elev_ft:1651, elev_m:503, diff_ft:617 },
+      { name:"Όρος Βίγλα",       lat:36.1875,        lon:22.949722, elev_ft:1536, elev_m:468, diff_ft:502 },
+      { name:"Αγία Ελέσσα",      lat:36.164722,      lon:22.969444, elev_ft:1537, elev_m:468, diff_ft:503 },
+      { name:"Διγενής",          lat:36.265278,      lon:23.046667, elev_ft:1567, elev_m:478, diff_ft:533, mast_m:40 },
+      { name:"Σκληρή",           lat:36.263056,      lon:22.963333, elev_ft:1445, elev_m:440, diff_ft:411 },
+      { name:"Κουτσοκέφαλο",     lat:36.278611,      lon:23.035833, elev_ft:1469, elev_m:448, diff_ft:435 },
+      { name:"Δρυμωνάρι",        lat:36.248611,      lon:22.978611, elev_ft:1288, elev_m:393, diff_ft:254 },
+      { name:"Γερακάρι",         lat:36.333889,      lon:22.931389, elev_ft:1303, elev_m:397, diff_ft:269 },
+      { name:"Αλοϊζιανίκα",      lat:36.261389,      lon:22.973056, elev_ft:1259, elev_m:384, diff_ft:225 },
+      { name:"Λόφος Ανατολικά",  lat:36.271944,      lon:23.040833, elev_ft:1253, elev_m:382, diff_ft:219 },
+      { name:"Αγία Μονή",        lat:36.256111,      lon:23.062222, elev_ft:1234, elev_m:376, diff_ft:200 },
+      { name:"Ποταμός",          lat:36.300000,      lon:22.959722, elev_ft:1221, elev_m:372, diff_ft:187 },
+      { name:"Άγιος Γεώργιος",   lat:36.240278,      lon:23.085833, elev_ft:1141, elev_m:348, diff_ft:107 },
+      { name:"Λόφος Νότια",      lat:36.259167,      lon:22.997222, elev_ft:1137, elev_m:347, diff_ft:103 }
+    ];
+
+    function colorByDiff(d){
+      if (d >= 600) return '#d73027';
+      if (d >= 500) return '#fc8d59';
+      if (d >= 400) return '#fee08b';
+      if (d >= 200) return '#d9ef8b';
+      if (d >= 100) return '#91cf60';
+      return '#1a9850';
+    }
+
+    function haversine(lat1, lon1, lat2, lon2){
+      const R = 6371; // km
+      const toRad = x => x * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+      const c = 2 * Math.atan2(Math.sqrt(Math.max(0,a)), Math.sqrt(Math.max(0,1-a)));
+      return R * c;
+    }
+
+    // Χάρτης
+    const map = L.map('map', { zoomControl:true }).setView([36.25, 22.99], 11);
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    });
+    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Imagery & Tiles © Esri, Maxar, Earthstar Geographics, GeoEye, USDA, USGS, AeroGRID, IGN, and the GIS User Community'
+    }).addTo(map);
+    L.control.layers({ 'Δορυφορικός (Esri World Imagery)': esri, 'Οδικός (OpenStreetMap)': osm }, {}).addTo(map);
+    L.control.scale({metric:true, imperial:false}).addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+    const linesLayer = L.layerGroup().addTo(map);
+    const centerIcon = L.divIcon({ className:'center-icon', html:'<div class="center-pin">★</div>', iconSize:[26,26], iconAnchor:[13,13] });
+
+    function formatPopup(p){
+      const mastInfo = (p.name === 'Διγενής')
+        ? `<br><em>Συμπληρωματικό:</em> εκτ. ύψος ιστού ~<b>40 m</b> (~${Math.round(40*3.28084)} ft) — Top of mast AMSL ≈ <b>${Math.round(p.elev_ft + 40*3.28084)} ft</b>`
+        : '';
+      return `<div style="min-width:220px">
+        <div style="font-weight:700;font-size:1.05rem;margin-bottom:.2rem">${p.idx}. ${p.name} (+${p.diff_ft} ft)</div>
+        <div>Υψόμετρο εδάφους: <b>${p.elev_ft} ft</b> (${p.elev_m} m)</div>
+        <div><b>ΔΙΑΦΟΡΑ ΑΠΟ ΜΣ</b>: ${p.diff_ft} ft</div>
+        <div>Απόσταση: ${p.km.toFixed(2)} km</div>
+        <div>Συντεταγμένες: ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}</div>
+        ${mastInfo}
+      </div>`;
+    }
+
+    function render(){
+      const thr = +document.getElementById('threshold').value;
+      const showLinks = document.getElementById('showLinks')?.checked ?? true;
+      const showDiff  = document.getElementById('showDiff')?.checked  ?? true;
+
+      markersLayer.clearLayers();
+      linesLayer.clearLayers();
+
+      // Εμπλουτισμός με αποστάσεις
+      const enriched = DATA.map(d => ({
+        ...d,
+        km: haversine(CENTER.lat, CENTER.lon, d.lat, d.lon)
+      }))
+      // ΝΕΑ Ταξινόμηση: μικρότερη απόσταση πρώτα
+      .sort((a,b) => a.km - b.km);
+
+      // Φιλτράρισμα με κατώφλι
+      const visible = enriched.filter(p => p.diff_ft >= thr);
+
+      // Απόδοση λίστας υπομνήματος
+      const list = document.getElementById('legendList');
+      list.innerHTML = '';
+      visible.forEach((p, i) => {
+        p.idx = i+1;
+        const row = document.createElement('div');
+        row.className = 'item';
+        const color = colorByDiff(p.diff_ft);
+        row.innerHTML = `<span class="idx" style="background:${color}; border-color:#222;">${p.idx}</span>
+          <b>${p.name}</b> — <span>υψ.: ${p.elev_ft} ft (${p.elev_m} m)</span> ·
+          <span>διαφορά: <b>${p.diff_ft} ft</b></span> ·
+          <span>απόσταση: ${p.km.toFixed(2)} km</span>`;
+        list.appendChild(row);
+      });
+
+      // Σημάνσεις στον χάρτη
+      const boundsPts = [];
+      visible.forEach(p => {
+        const m = L.circleMarker([p.lat, p.lon], {
+          radius: 9,
+          color: '#000',
+          weight: 2,
+          fillColor: colorByDiff(p.diff_ft),
+          fillOpacity: 1.0,
+        }).bindPopup(formatPopup(p));
+
+        // Αριθμητική ετικέτα
+        m.bindTooltip(p.idx.toString(), {permanent:true, direction:'center', className:'labelStyle'});
+
+        if (showDiff) {
+          m.bindTooltip(`+${p.diff_ft} ft`, {permanent:false, direction:'top', offset:[0,-10], className:'diff-label'});
+        }
+
+        m.addTo(markersLayer);
+
+        if (showLinks) {
+          const km = p.km.toFixed(2);
+          L.polyline([[CENTER.lat, CENTER.lon],[p.lat, p.lon]], {color:'#ffd000', weight:2, opacity:0.6})
+            .addTo(linesLayer).bindTooltip(`${km} km`, {sticky:true});
+        }
+        boundsPts.push([p.lat, p.lon]);
+      });
+
+      // Κεντρικό σημείο
+      L.marker([CENTER.lat, CENTER.lon], {icon: centerIcon})
+        .bindPopup(`<b>${CENTER.name}</b><br/>Υψόμετρο αναφοράς: <b>${CENTER.elev_ft} ft</b><br/>Συντεταγμένες: ${CENTER.lat.toFixed(6)}, ${CENTER.lon.toFixed(6)}`)
+        .bindTooltip(CENTER.name, {permanent:true, direction:'top', offset:[0,-12]})
+        .addTo(markersLayer);
+      boundsPts.push([CENTER.lat, CENTER.lon]);
+
+      if (boundsPts.length){
+        const b = L.latLngBounds(boundsPts);
+        map.fitBounds(b.pad(0.25));
+      }
+      setTimeout(()=>map.invalidateSize(), 50);
+    }
+
+    render();
+    window.addEventListener('resize', ()=> setTimeout(()=>map.invalidateSize(), 50));
+    document.getElementById('threshold').addEventListener('change', render);
+    document.getElementById('showLinks').addEventListener('change', render);
+    document.getElementById('showDiff').addEventListener('change', render);
+  </script>
+</body>
+</html>
